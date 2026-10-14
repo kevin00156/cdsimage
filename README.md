@@ -65,6 +65,7 @@ lives in `~/.config/cdsimage/hostkeys/<name>`, so a reset does not trip your
 | ssh (user `plc`) | `2200+N` |
 | runtime (device address) | `11740+N` |
 | Edge Gateway | `12170+N` |
+| each `<port>=<base>` in `CDS_PORTS` | `<base>+N` |
 
 An ssh config entry per instance makes it a host like any other:
 
@@ -86,6 +87,7 @@ so a later `reset` recreates the instance the same way):
 | `CDS_USER_MGMT` | `off` | `off` drops the runtime's forced user management, so a fresh instance takes a login and a download without creating an account first |
 | `CDS_SEED` | none | a directory copied into a fresh instance's `/var/opt/codesys` before the runtime starts: a user database, a boot application |
 | `CDS_IMAGE` | `cdsimage:latest` | image to run |
+| `CDS_PORTS` | none | your own services' ports, `<port>=<base>` separated by spaces: `8443=8440` publishes container port 8443 at `8440+N`. Ports are fixed when the container is created, so an existing instance needs a `reset` to pick up a change |
 
 `CDS_USER_MGMT=off` together with `CDS_BIND` on a reachable address means
 anyone who can reach the port can download to the PLC. Keep it on a private

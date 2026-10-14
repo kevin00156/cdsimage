@@ -11,6 +11,7 @@
 #   ssh      2200+N    (user plc, keys from $AUTH_KEYS)
 #   runtime  11740+N   (IDE: device address <host>:<port>, or cdsint --port)
 #   gateway  12170+N   (Edge Gateway, when the image has one)
+#   <port>   <base>+N  for each <port>=<base> in $PORTS (your own services)
 # A numeric name is its own number. Any other name gets the lowest free number
 # on first use and keeps it in $STATE, so its ports survive down/reset; so does
 # its ssh host key ($CONF/hostkeys/<name>).
@@ -29,6 +30,7 @@ STATE=${CDS_STATE:-$CONF/instances}   # "name N" per line
 AUTH_KEYS=${CDS_AUTHORIZED_KEYS:-$CONF/authorized_keys}   # who may ssh in as plc
 CLAIMS=$CONF/claims                  # one file per claimed instance: "<owner> <epoch>"
 CLAIM_TTL=${CDS_CLAIM_TTL:-14400}    # a claim nobody renews is free again after this (s)
+PORTS=${CDS_PORTS:-}                 # "8443=8440 ..." publishes container 8443 at 8440+N
 
 usage() {
     cat <<EOF
@@ -48,7 +50,7 @@ usage: cdsimage <command> [args]
 <name> is a number 1..99 or a name like cutter-a.
 
 env: CDS_IMAGE=$IMAGE CDS_BIND=$BIND CDS_USER_MGMT=$USER_MGMT CDS_SEED=${SEED:-<none>}
-     CDS_AUTHORIZED_KEYS=$AUTH_KEYS
+     CDS_AUTHORIZED_KEYS=$AUTH_KEYS CDS_PORTS=${PORTS:-<none>}
 EOF
     exit 2
 }
@@ -103,6 +105,11 @@ up() {
         mkdir -p "$CONF/hostkeys/$1"
         [ -f "$AUTH_KEYS" ] && mounts+=(-v "$(readlink -f "$AUTH_KEYS")":/etc/cdsimage/authorized_keys:ro)
         [ -n "$SEED" ] && mounts+=(-v "$(readlink -f "$SEED")":/seed:ro)
+        local extra=() p
+        for p in $PORTS; do
+            [[ $p =~ ^([0-9]+)=([0-9]+)$ ]] || { echo "bad CDS_PORTS entry '$p' (want <port>=<base>)" >&2; exit 2; }
+            extra+=(-p "$BIND:$((BASH_REMATCH[2] + n)):${BASH_REMATCH[1]}")
+        done
         # systemd as PID 1: its own writable cgroup namespace (no host cgroup
         # tree, no --privileged) and a tmpfs /run. SYS_NICE + rtprio for the
         # runtime's SCHED_FIFO tasks.
@@ -114,7 +121,7 @@ up() {
             -e CDS_USER_MGMT="$USER_MGMT" \
             -p "$BIND:$((2200 + n)):22" \
             -p "$BIND:$((11740 + n)):11740" -p "$BIND:$((12170 + n)):1217" \
-            "${mounts[@]}" "$IMAGE" >/dev/null
+            "${extra[@]}" "${mounts[@]}" "$IMAGE" >/dev/null
     fi
     wait_ready "$c"
     echo "$c up: ssh plc@$BIND -p $((2200 + n)), runtime $BIND:$((11740 + n)), gateway $BIND:$((12170 + n))"
