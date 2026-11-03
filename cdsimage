@@ -31,6 +31,11 @@ AUTH_KEYS=${CDS_AUTHORIZED_KEYS:-$CONF/authorized_keys}   # who may ssh in as pl
 CLAIMS=$CONF/claims                  # one file per claimed instance: "<owner> <epoch>"
 CLAIM_TTL=${CDS_CLAIM_TTL:-14400}    # a claim nobody renews is free again after this (s)
 PORTS=${CDS_PORTS:-}                 # "8443=8440 ..." publishes container 8443 at 8440+N
+# Docker's default /dev/shm is 64 MiB and a container cannot remount it larger;
+# a PLC mapping a bigger shared-memory segment (a capture ring) faults on the
+# first write past the limit. tmpfs takes RAM only for pages actually written,
+# so a generous cap costs nothing until a program fills it.
+SHM_SIZE=${CDS_SHM_SIZE:-512m}
 
 usage() {
     cat <<EOF
@@ -50,7 +55,7 @@ usage: cdsimage <command> [args]
 <name> is a number 1..99 or a name like cutter-a.
 
 env: CDS_IMAGE=$IMAGE CDS_BIND=$BIND CDS_USER_MGMT=$USER_MGMT CDS_SEED=${SEED:-<none>}
-     CDS_AUTHORIZED_KEYS=$AUTH_KEYS CDS_PORTS=${PORTS:-<none>}
+     CDS_AUTHORIZED_KEYS=$AUTH_KEYS CDS_PORTS=${PORTS:-<none>} CDS_SHM_SIZE=$SHM_SIZE
 EOF
     exit 2
 }
@@ -116,7 +121,7 @@ up() {
         docker run -d --name "$c" --hostname "$c" --label cdsimage.instance="$1" \
             --restart unless-stopped \
             --cgroupns private --security-opt writable-cgroups=true \
-            --tmpfs /run --tmpfs /run/lock \
+            --tmpfs /run --tmpfs /run/lock --shm-size "$SHM_SIZE" \
             --cap-add SYS_NICE --cap-add IPC_LOCK --ulimit rtprio=99 --ulimit memlock=-1 \
             -e CDS_USER_MGMT="$USER_MGMT" \
             -p "$BIND:$((2200 + n)):22" \

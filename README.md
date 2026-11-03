@@ -88,6 +88,7 @@ so a later `reset` recreates the instance the same way):
 | `CDS_SEED` | none | a directory copied into a fresh instance's `/var/opt/codesys` before the runtime starts: a user database, a boot application |
 | `CDS_IMAGE` | `cdsimage:latest` | image to run |
 | `CDS_PORTS` | none | your own services' ports, `<port>=<base>` separated by spaces: `8443=8440` publishes container port 8443 at `8440+N`. N runs up to 99, so keep bases at least 100 apart from each other and from the built-in ones. Ports are fixed when the container is created, so an existing instance needs a `reset` to pick up a change |
+| `CDS_SHM_SIZE` | `512m` | size of the instance's `/dev/shm` (Docker's `--shm-size`). Docker's own default is 64 MiB, which a PLC mapping a large shared-memory segment outgrows: it faults on the first write past the limit. Fixed at creation, so an existing instance needs a `reset` |
 
 `CDS_USER_MGMT=off` together with `CDS_BIND` on a reachable address means
 anyone who can reach the port can download to the PLC. Keep it on a private
