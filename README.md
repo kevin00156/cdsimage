@@ -86,6 +86,7 @@ so a later `reset` recreates the instance the same way):
 | `CDS_AUTHORIZED_KEYS` | `~/.config/cdsimage/authorized_keys` | keys allowed to log in as `plc`; read live, edits apply at once |
 | `CDS_USER_MGMT` | `off` | `off` drops the runtime's forced user management, so a fresh instance takes a login and a download without creating an account first |
 | `CDS_SEED` | none | a directory copied into a fresh instance's `/var/opt/codesys` before the runtime starts: a user database, a boot application |
+| `CDS_SIDECAR` | none | a directory of systemd units (and whatever they run) started beside the runtime at every boot; see [Your own services beside the runtime](#your-own-services-beside-the-runtime). Mounted read-only at `/sidecar`; its path is fixed at creation, its contents are read again at every boot |
 | `CDS_IMAGE` | `cdsimage:latest` | image to run |
 | `CDS_PORTS` | none | your own services' ports, `<port>=<base>` separated by spaces: `8443=8440` publishes container port 8443 at `8440+N`. N runs up to 99, so keep bases at least 100 apart from each other and from the built-in ones. Ports are fixed when the container is created, so an existing instance needs a `reset` to pick up a change |
 | `CDS_SHM_SIZE` | `512m` | size of the instance's `/dev/shm` (Docker's `--shm-size`). Docker's own default is 64 MiB, which a PLC mapping a large shared-memory segment outgrows: it faults on the first write past the limit. Fixed at creation, so an existing instance needs a `reset` |
@@ -93,6 +94,52 @@ so a later `reset` recreates the instance the same way):
 `CDS_USER_MGMT=off` together with `CDS_BIND` on a reachable address means
 anyone who can reach the port can download to the PLC. Keep it on a private
 network.
+
+## Your own services beside the runtime
+
+On the target, the PLC program rarely runs alone: an I/O simulator, a Modbus
+or OPC UA peer, or your own daemon sharing memory with it runs beside the
+runtime. `CDS_SIDECAR` puts those in the instance. Point it at a directory;
+every `*.service` and `*.timer` in it is started at every boot, in the same
+boot as `codesyscontrol.service`, with the directory mounted read-only at
+`/sidecar` so a unit can run what sits beside it:
+
+```
+bench/sidecar/
+  iosim.service
+  iosim            # a static binary: the image has no Python or Go
+```
+
+```ini
+# bench/sidecar/iosim.service
+[Unit]
+Description=Simulated I/O for the bench
+After=codesyscontrol.service
+Requires=codesyscontrol.service
+
+[Service]
+ExecStart=/sidecar/iosim --shm /dev/shm/plc_io
+Restart=always
+
+[Install]
+WantedBy=multi-user.target
+```
+
+```sh
+CDS_SIDECAR=$PWD/bench/sidecar CDS_PORTS="502=15000" ./cdsimage up cutter-a
+ssh cutter-a systemctl status iosim       # it is an ordinary unit
+```
+
+`After=`/`Requires=` order it against the runtime as on the target, so a
+`restart` restarts both. `/dev/shm` is shared with the runtime (size:
+`CDS_SHM_SIZE`), and a service that listens, say a Modbus TCP slave on 502,
+is published with `CDS_PORTS`. A systemd generator links the units in before
+systemd reads any (`cdsimage-sidecar-generator`), so `[Install]` is not
+needed: being in the directory is what starts a unit. Edit a unit or its
+binary on the host and `cdsimage restart` the instance to pick it up; the
+directory itself is fixed when the instance is created, so pointing at
+another one needs a `reset`. Everything in it runs as root in the container
+unless the unit says `User=plc`.
 
 ## Sharing instances between parallel jobs
 
@@ -147,7 +194,8 @@ cdsint plc download -y --project <copy>.project --install 3.5.21.40 `
   measured here mean nothing for the real target. State machines, math, shm
   layout and service wiring behave as they do on the target.
 - **No fieldbus.** There is no NIC to drive; an EtherCAT master in the project
-  stays unconfigured, as it does on any machine without the hardware.
+  stays unconfigured, as it does on any machine without the hardware. What the
+  fieldbus would carry can come from a simulator in `CDS_SIDECAR`.
 - **Slow to start.** The runtime waits about 15 s for a CodeMeter that is not
   there before it comes up; `up` and `restart` wait for it.
 

@@ -44,6 +44,8 @@ RUN useradd -m -s /bin/bash plc \
 COPY sshd.conf /etc/ssh/sshd_config.d/cdsimage.conf
 COPY cdsimage-init /usr/local/sbin/cdsimage-init
 COPY cdsimage-init.service /etc/systemd/system/cdsimage-init.service
+# Starts the units in an instance's CDS_SIDECAR directory (see the file).
+COPY cdsimage-sidecar-generator /etc/systemd/system-generators/cdsimage-sidecar
 RUN systemctl enable cdsimage-init.service ssh.service
 
 VOLUME ["/var/opt/codesys"]

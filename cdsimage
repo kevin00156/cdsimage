@@ -12,6 +12,8 @@
 #   runtime  11740+N   (IDE: device address <host>:<port>, or cdsint --port)
 #   gateway  12170+N   (Edge Gateway, when the image has one)
 #   <port>   <base>+N  for each <port>=<base> in $PORTS (your own services)
+# Your own services run inside it from $SIDECAR: a directory of systemd units
+# (and whatever they run) that every boot starts beside the runtime.
 # A numeric name is its own number. Any other name gets the lowest free number
 # on first use and keeps it in $STATE, so its ports survive down/reset; so does
 # its ssh host key ($CONF/hostkeys/<name>).
@@ -26,6 +28,7 @@ IMAGE=${CDS_IMAGE:-cdsimage:latest}
 BIND=${CDS_BIND:-127.0.0.1}          # an unauthenticated PLC: keep it off the LAN unless asked
 USER_MGMT=${CDS_USER_MGMT:-off}      # benches are disposable; see README before turning this on
 SEED=${CDS_SEED:-}                   # optional dir copied into a fresh instance's state
+SIDECAR=${CDS_SIDECAR:-}             # optional dir of systemd units started beside the runtime
 STATE=${CDS_STATE:-$CONF/instances}   # "name N" per line
 AUTH_KEYS=${CDS_AUTHORIZED_KEYS:-$CONF/authorized_keys}   # who may ssh in as plc
 CLAIMS=$CONF/claims                  # one file per claimed instance: "<owner> <epoch>"
@@ -55,7 +58,8 @@ usage: cdsimage <command> [args]
 <name> is a number 1..99 or a name like cutter-a.
 
 env: CDS_IMAGE=$IMAGE CDS_BIND=$BIND CDS_USER_MGMT=$USER_MGMT CDS_SEED=${SEED:-<none>}
-     CDS_AUTHORIZED_KEYS=$AUTH_KEYS CDS_PORTS=${PORTS:-<none>} CDS_SHM_SIZE=$SHM_SIZE
+     CDS_SIDECAR=${SIDECAR:-<none>} CDS_AUTHORIZED_KEYS=$AUTH_KEYS
+     CDS_PORTS=${PORTS:-<none>} CDS_SHM_SIZE=$SHM_SIZE
 EOF
     exit 2
 }
@@ -110,6 +114,10 @@ up() {
         mkdir -p "$CONF/hostkeys/$1"
         [ -f "$AUTH_KEYS" ] && mounts+=(-v "$(readlink -f "$AUTH_KEYS")":/etc/cdsimage/authorized_keys:ro)
         [ -n "$SEED" ] && mounts+=(-v "$(readlink -f "$SEED")":/seed:ro)
+        if [ -n "$SIDECAR" ]; then
+            [ -d "$SIDECAR" ] || { echo "CDS_SIDECAR '$SIDECAR' is not a directory" >&2; exit 2; }
+            mounts+=(-v "$(readlink -f "$SIDECAR")":/sidecar:ro)
+        fi
         local extra=() p
         for p in $PORTS; do
             [[ $p =~ ^([0-9]+)=([0-9]+)$ ]] || { echo "bad CDS_PORTS entry '$p' (want <port>=<base>)" >&2; exit 2; }
