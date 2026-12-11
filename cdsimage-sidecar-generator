@@ -1,0 +1,27 @@
+#!/bin/sh
+# systemd generator: start the units in /sidecar at every boot, beside the
+# runtime. /sidecar is the instance's CDS_SIDECAR directory, mounted read-only
+# (see the cdsimage script); without it this does nothing.
+#
+# A generator, not a step in cdsimage-init: it runs before systemd loads any
+# unit, so these units join the ordinary boot transaction and their own
+# After=/Requires= lines order them against codesyscontrol.service, with no
+# daemon-reload from inside the boot. The directory is read again at every
+# boot, so an edited unit takes effect on `cdsimage restart`.
+#
+# systemd runs generators with three output directories; units go in the
+# first (normal priority).
+set -eu
+out=${1:?generator output directory}
+[ -d /sidecar ] || exit 0
+for unit in /sidecar/*.service /sidecar/*.timer; do
+    [ -f "$unit" ] || continue
+    name=$(basename "$unit")
+    ln -sf "$unit" "$out/$name"
+    case $name in
+        *.timer)   wants=timers.target ;;
+        *)         wants=multi-user.target ;;
+    esac
+    mkdir -p "$out/$wants.wants"
+    ln -sf "$out/$name" "$out/$wants.wants/$name"
+done
